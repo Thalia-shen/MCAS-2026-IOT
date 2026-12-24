@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智慧專注番茄鐘</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: center;
+      background: #111827; color: #f9fafb; padding: 20px;
+    }
+    .card {
+      width: 100%; max-width: 440px; background: #1f2937; border-radius: 20px;
+      padding: 28px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); text-align: center;
+      border: 2px solid #374151; transition: border-color 0.3s;
+    }
+    .card.DISTRACTED { border-color: #ef4444; box-shadow: 0 0 30px rgba(239,68,68,0.4); }
+    .card.FOCUSING { border-color: #10b981; }
+    .card.COMPLETED { border-color: #3b82f6; }
+
+    h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    .subtitle { color: #9ca3af; font-size: 0.9rem; margin-bottom: 20px; }
+
+    .timer {
+      font-size: 4.5rem; font-weight: 800; letter-spacing: 2px;
+      margin: 10px 0; font-variant-numeric: tabular-nums;
+    }
+    .badge {
+      display: inline-block; padding: 6px 14px; border-radius: 999px;
+      font-size: 0.9rem; font-weight: 600; margin-bottom: 16px;
+      background: #374151; color: #e5e7eb;
+    }
+    .badge.FOCUSING { background: #065f46; color: #6ee7b7; }
+    .badge.DISTRACTED { background: #7f1d1d; color: #fca5a5; }
+    .badge.COMPLETED { background: #1e3a8a; color: #93c5fd; }
+
+    .message {
+      background: #111827; padding: 12px; border-radius: 12px;
+      font-size: 0.95rem; margin-bottom: 20px; min-height: 46px;
+    }
+
+    .grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px;
+    }
+    .stat {
+      background: #111827; padding: 12px 8px; border-radius: 12px;
+    }
+    .stat .label { font-size: 0.75rem; color: #9ca3af; }
+    .stat .val { font-size: 1.15rem; font-weight: 700; margin-top: 4px; }
+
+    .input-row {
+      display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 18px;
+    }
+    input[type="number"] {
+      width: 90px; padding: 8px 10px; border-radius: 10px; border: 1px solid #4b5563;
+      background: #111827; color: #fff; font-size: 1rem; text-align: center;
+    }
+    .btns { display: flex; gap: 10px; }
+    button {
+      flex: 1; padding: 12px; border: none; border-radius: 12px;
+      font-size: 1rem; font-weight: 700; cursor: pointer; transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.9; }
+    .btn-start { background: #10b981; color: #fff; }
+    .btn-pause { background: #f59e0b; color: #fff; }
+    .btn-reset { background: #4b5563; color: #fff; }
+  </style>
+</head>
+<body>
+  <div id="card" class="card IDLE">
+    <h1>🍅 智慧專注番茄鐘</h1>
+    <div class="subtitle">防滑手機在席感測系統</div>
+
+    <div id="badge" class="badge">待機中</div>
+    <div id="timer" class="timer">00:20</div>
+    <div id="message" class="message">連線中...</div>
+
+    <div class="grid">
+      <div class="stat">
+        <div class="label">目前距離</div>
+        <div id="distance" class="val">-- cm</div>
+      </div>
+      <div class="stat">
+        <div class="label">手機狀態</div>
+        <div id="phone" class="val">--</div>
+      </div>
+      <div class="stat">
+        <div class="label">分心次數</div>
+        <div id="count" class="val">0</div>
+      </div>
+    </div>
+
+    <div class="input-row">
+      <label for="seconds">設定秒數：</label>
+      <input id="seconds" type="number" min="5" max="5999" value="20" />
+    </div>
+
+    <div class="btns">
+      <button class="btn-start" onclick="startTimer()">開始</button>
+      <button class="btn-pause" onclick="pauseTimer()">暫停</button>
+      <button class="btn-reset" onclick="resetTimer()">重置</button>
+    </div>
+  </div>
+
+  <script>
+    const statusMap = {
+      IDLE: "待機中",
+      FOCUSING: "專注中",
+      DISTRACTED: "分心警報！",
+      PAUSED: "已暫停",
+      COMPLETED: "專注完成"
+    };
+
+    function fmt(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      return `${m}:${s}`;
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        document.getElementById("card").className = `card ${data.status}`;
+        const badge = document.getElementById("badge");
+        badge.className = `badge ${data.status}`;
+        badge.textContent = statusMap[data.status] || data.status;
+
+        document.getElementById("timer").textContent = fmt(data.remaining_seconds);
+        document.getElementById("message").textContent = data.message;
+        document.getElementById("distance").textContent =
+          data.distance_cm >= 900 ? "超範圍" : `${data.distance_cm} cm`;
+        document.getElementById("phone").textContent = data.phone_present ? "已放好 ✅" : "不在位 ❌";
+        document.getElementById("count").textContent = data.distraction_count;
+      } catch (e) {
+        document.getElementById("message").textContent = "無法連線至樹莓派";
+      }
+    }
+
+    async function startTimer() {
+      const seconds = Number(document.getElementById("seconds").value) || 20;
+      await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seconds })
+      });
+      fetchStatus();
+    }
+
+    async function pauseTimer() {
+      await fetch("/api/pause", { method: "POST" });
+      fetchStatus();
+    }
+
+    async function resetTimer() {
+      const seconds = Number(document.getElementById("seconds").value) || 20;
+      await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seconds })
+      });
+      fetchStatus();
+    }
+
+    fetchStatus();
+    setInterval(fetchStatus, 300);
+  </script>
+</body>
+</html>
